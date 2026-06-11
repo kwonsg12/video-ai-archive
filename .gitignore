@@ -21,3 +21,7 @@ server.log
 weather/
 weather.git
 video-analysis-pipeline/
+
+# 데모 스크린샷 생성용 임시 산출물 (docs/ 의 png 는 커밋)
+demo_data/
+demo_clip_*.mp4

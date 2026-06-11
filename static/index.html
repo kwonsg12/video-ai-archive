@@ -151,6 +151,16 @@ function loadVideos(){
     ).join('');
   });
 }
+// URL 파라미터(?q=...&mode=...)로 검색 자동 실행 — 공유 가능한 검색 링크 + 데모용
+(function(){
+  const p = new URLSearchParams(location.search);
+  const q = p.get('q');
+  if(q){
+    document.getElementById('q').value = q;
+    const m = p.get('mode'); if(m) document.getElementById('mode').value = m;
+    doSearch();
+  }
+})();
 loadVideos();
 </script>
 </body>

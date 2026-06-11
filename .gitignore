@@ -1,0 +1,23 @@
+# 비밀/환경
+.env
+
+# 생성 데이터 (영속 산출물 — 커밋하지 않음)
+data/
+
+# 파이썬
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 로그
+server.log
+*.log
+
+# 로컬 하니스 설정
+.claude/
+
+# 이 저장소와 무관한 형제 폴더
+weather/
+weather.git
+video-analysis-pipeline/

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>영상 아카이브 검색</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --fg:#e6e9ef; --mut:#9aa4b2; --acc:#5b8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; } h2 { font-size: 15px; color: var(--mut); margin: 28px 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  input,select,button { font: inherit; }
+  input[type=text]{ width:100%; padding:10px 12px; background:#0c0e12; border:1px solid var(--line); border-radius:8px; color:var(--fg); }
+  select,button{ padding:10px 12px; background:#0c0e12; border:1px solid var(--line); border-radius:8px; color:var(--fg); cursor:pointer; }
+  button.primary{ background:var(--acc); border-color:var(--acc); color:#fff; }
+  .row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .bar{ height:10px; background:#0c0e12; border-radius:6px; overflow:hidden; border:1px solid var(--line); }
+  .bar > i{ display:block; height:100%; width:0; background:var(--acc); transition:width .3s; }
+  .muted{ color:var(--mut); font-size:13px; }
+  .badge{ font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid var(--line); }
+  .b-both{ background:#1d3b2a; border-color:#2f6e4a; color:#7ee0a5; }
+  .b-keyword{ background:#332b16; border-color:#6e5a2f; color:#e0c97e; }
+  .b-vector{ background:#1c2a3b; border-color:#2f4f6e; color:#7eb6e0; }
+  .b-flag{ background:#3b1c1c; border-color:#6e2f2f; color:#e07e7e; }
+  .res{ border-top:1px solid var(--line); padding:12px 0; }
+  .res:first-child{ border-top:none; }
+  .why{ color:var(--mut); font-size:12px; margin-top:4px; }
+  .resbody{ display:flex; gap:12px; align-items:flex-start; margin-top:6px; }
+  .thumb{ width:160px; height:90px; object-fit:cover; border-radius:8px; border:1px solid var(--line); flex:none; cursor:pointer; transition:transform .15s; }
+  .thumb:hover{ transform:scale(1.03); }
+  .ts{ color:var(--acc); font-size:12px; }
+  a{ color:var(--acc); }
+  .warn{ color:#e0b07e; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎞️ 영상 아카이브 검색 서비스</h1>
+  <p class="muted">영상을 업로드하면 자막 교정·장면 분석·금칙 검수를 거쳐 색인됩니다. (결과는 재시작해도 유지)</p>
+
+  <h2>업로드</h2>
+  <div class="card">
+    <div class="row">
+      <input type="file" id="file" accept="video/*">
+      <button class="primary" onclick="upload()">업로드 &amp; 색인</button>
+    </div>
+    <div id="prog" style="display:none; margin-top:14px;">
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="muted" id="progtext" style="margin-top:6px;"></div>
+      <div id="warns"></div>
+    </div>
+  </div>
+
+  <h2>검색</h2>
+  <div class="card">
+    <div class="row">
+      <input type="text" id="q" placeholder="자연어로 검색… (예: 바닷가에서 사람이 뛰는 장면)" onkeydown="if(event.key==='Enter')doSearch()">
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <select id="mode">
+        <option value="hybrid">hybrid (키워드+의미)</option>
+        <option value="keyword">keyword (FTS5)</option>
+        <option value="vector">vector (임베딩)</option>
+        <option value="filter">filter (쿼리분해 필터)</option>
+      </select>
+      <button class="primary" onclick="doSearch()">검색</button>
+    </div>
+    <div id="decomp" class="muted" style="margin-top:8px;"></div>
+  </div>
+  <div id="results"></div>
+
+  <h2>아카이브된 영상</h2>
+  <div class="card" id="videos"><span class="muted">불러오는 중…</span></div>
+</div>
+
+<script>
+function esc(s){ return (s||'').replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function fmtTs(t){ if(t==null) return '-'; t=Math.floor(t); return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'); }
+
+function upload(){
+  const f = document.getElementById('file').files[0];
+  if(!f){ alert('영상 파일을 선택하세요'); return; }
+  const fd = new FormData(); fd.append('file', f);
+  const xhr = new XMLHttpRequest();
+  document.getElementById('prog').style.display = 'block';
+  setBar(0, '업로드 중… 0%');
+  xhr.upload.onprogress = e => {
+    if(e.lengthComputable){ const p = Math.round(e.loaded/e.total*100); setBar(Math.min(p,30), '업로드 중… '+p+'%'); }
+  };
+  xhr.onload = () => {
+    const r = JSON.parse(xhr.responseText);
+    pollJob(r.job_id);
+  };
+  xhr.open('POST','/api/upload'); xhr.send(fd);
+}
+function setBar(p, text){ document.getElementById('barfill').style.width=p+'%'; document.getElementById('progtext').textContent=text; }
+function pollJob(id){
+  fetch('/api/jobs/'+id).then(r=>r.json()).then(j=>{
+    setBar(j.progress, '['+j.progress+'%] '+j.step);
+    const w = document.getElementById('warns');
+    w.innerHTML = (j.warnings||[]).map(x=>'<div class="warn">⚠ '+esc(x)+'</div>').join('');
+    if(j.status==='processing'){ setTimeout(()=>pollJob(id), 1200); }
+    else { setBar(100, j.status==='done' ? '✅ 색인 완료' : '❌ 오류'); loadVideos(); }
+  });
+}
+
+function doSearch(){
+  const q = document.getElementById('q').value.trim();
+  const mode = document.getElementById('mode').value;
+  if(!q) return;
+  document.getElementById('results').innerHTML = '<div class="card muted">검색 중…</div>';
+  fetch('/api/search?q='+encodeURIComponent(q)+'&mode='+mode).then(r=>r.json()).then(render);
+}
+function render(data){
+  const d = data.decomposed||{};
+  document.getElementById('decomp').innerHTML =
+    '키워드: <b>'+esc((d.keywords||[]).join(', '))+'</b> · 의미질의: '+esc(d.semantic_query||'');
+  if(!data.results.length){ document.getElementById('results').innerHTML='<div class="card muted">결과 없음</div>'; return; }
+  const html = data.results.map(r=>{
+    const sc = r.source==='both'?'b-both':(r.source==='keyword'?'b-keyword':'b-vector');
+    const thumb = r.frame_url
+      ? '<a href="'+r.frame_url+'" target="_blank" title="원본 프레임 열기">'+
+        '<img class="thumb" src="'+r.frame_url+'" loading="lazy"></a>'
+      : '';
+    return '<div class="res">'+
+      '<div class="row"><span class="badge '+sc+'">'+r.source+'</span>'+
+      '<span class="muted">'+esc(r.kind)+' · '+esc(r.video_filename)+' · </span>'+
+      '<span class="ts">'+fmtTs(r.timestamp)+'</span>'+
+      '<span class="muted"> · score '+r.score+'</span></div>'+
+      '<div class="resbody">'+thumb+
+        '<div><div style="margin-top:6px;">'+esc(r.text)+'</div>'+
+        '<div class="why">💡 '+esc(r.why)+'</div></div>'+
+      '</div>'+
+    '</div>';
+  }).join('');
+  document.getElementById('results').innerHTML = '<div class="card">'+html+'</div>';
+}
+
+function loadVideos(){
+  fetch('/api/videos').then(r=>r.json()).then(vs=>{
+    if(!vs.length){ document.getElementById('videos').innerHTML='<span class="muted">아직 업로드된 영상이 없습니다.</span>'; return; }
+    document.getElementById('videos').innerHTML = vs.map(v=>
+      '<div class="res"><div class="row">'+
+      '<b>'+esc(v.filename)+'</b>'+
+      '<span class="muted">· '+fmtTs(v.duration)+' · '+esc(v.status)+'</span>'+
+      (v.prohibited?'<span class="badge b-flag">⚠ 금칙</span>':'<span class="badge b-both">정상</span>')+
+      (v.has_manual?' · <a href="/api/manual/'+v.id+'" target="_blank">운영절차서</a>':'')+
+      '</div>'+(v.prohibited_reason?'<div class="why">사유: '+esc(v.prohibited_reason)+'</div>':'')+'</div>'
+    ).join('');
+  });
+}
+loadVideos();
+</script>
+</body>
+</html>
